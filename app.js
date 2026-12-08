@@ -1,14 +1,15 @@
 // REEMPLAZA ESTA URL POR LA DE TU APLICACIÓN WEB DE GOOGLE APPS SCRIPT
-const API_URL ='https://script.google.com/macros/s/AKfycbz0FiUDcTH8XMYNrrzEEhn08vEYE-O6bX0_NKktg-5A1PLgIlPP_6LsF9X-49HOchlO/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbyrbctm5eLI88ehLm1hKIDx4pkGLsHzFwJhwSho3U_IG3NijRQFO0bHSNyJC9A2Ls97/exec';
 
 const state = {
   config: null,
   ocupacion: {},
-  activePinMode: 'origin', // 'origin' | 'dest'
-  origin: null, // { lat, lng, label }
-  dest: null,   // { lat, lng, label }
+  activePinMode: 'origin',
+  origin: null,
+  dest: null,
   routeLine: null,
   distanceKm: 0,
+  recargoAcercamiento: 0,
   tarifa: 0,
   selectedTurno: null
 };
@@ -53,7 +54,7 @@ async function initApp() {
 function renderBusinessStatus() {
   const badge = document.getElementById('statusBadge');
   const isOpen = state.config && state.config.estadoNegocio === 'ABIERTO';
-  badge.textContent = isOpen ? '🟢 ABIERTO' : '🔴 CERRADO';
+  badge.textContent = isOpen ? 'ABIERTO' : 'CERRADO';
   badge.className = `status-badge ${isOpen ? 'status-open' : 'status-closed'}`;
 }
 
@@ -104,7 +105,6 @@ function goToStep(stepNumber) {
 function initMapIfNeeded() {
   if (map) return;
 
-  // Centro inicial en Lima
   map = L.map('map').setView([-12.0464, -77.0428], 12);
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     attribution: '© OpenStreetMap'
@@ -153,22 +153,41 @@ async function calculateRouteAndPrice() {
   btnNext.disabled = true;
 
   try {
-    const { origin, dest } = state;
-    const url = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`;
-    const r = await fetch(url);
-    const d = await r.json();
+    const { origin, dest, config } = state;
 
-    if (!d.routes || !d.routes.length) {
+    const urlEnvio = `https://router.project-osrm.org/route/v1/driving/${origin.lng},${origin.lat};${dest.lng},${dest.lat}?overview=full&geometries=geojson`;
+    const rEnvio = await fetch(urlEnvio);
+    const dEnvio = await rEnvio.json();
+
+    if (!dEnvio.routes || !dEnvio.routes.length) {
       throw new Error('No se pudo calcular la ruta entre ambos puntos.');
     }
 
-    const route = d.routes[0];
+    const route = dEnvio.routes[0];
     const distKm = Number((route.distance / 1000).toFixed(1));
     state.distanceKm = distKm;
 
-    const { tarifaBase, kmIncluidos, costoKmExtra } = state.config;
+    let distAcercamientoKm = 0;
+    if (Number.isFinite(config.baseLat) && Number.isFinite(config.baseLng)) {
+      try {
+        const urlBase = `https://router.project-osrm.org/route/v1/driving/${config.baseLng},${config.baseLat};${origin.lng},${origin.lat}?overview=false`;
+        const rBase = await fetch(urlBase);
+        const dBase = await rBase.json();
+        if (dBase.routes && dBase.routes.length) {
+          distAcercamientoKm = Number((dBase.routes[0].distance / 1000).toFixed(1));
+        }
+      } catch {
+        distAcercamientoKm = 0;
+      }
+    }
+
+    const extraAcercamientoKm = Math.max(0, distAcercamientoKm - (config.radioBaseKm ?? 3));
+    const recargoAcercamiento = Number((extraAcercamientoKm * (config.costoKmAcercamiento ?? 1)).toFixed(2));
+    state.recargoAcercamiento = recargoAcercamiento;
+
+    const { tarifaBase, kmIncluidos, costoKmExtra } = config;
     const extraKm = Math.max(0, distKm - kmIncluidos);
-    const total = Number((tarifaBase + extraKm * costoKmExtra).toFixed(2));
+    const total = Number((tarifaBase + extraKm * costoKmExtra + recargoAcercamiento).toFixed(2));
     state.tarifa = total;
 
     if (state.routeLine) {
@@ -181,7 +200,28 @@ async function calculateRouteAndPrice() {
 
     document.getElementById('distanceText').textContent = `${distKm.toFixed(1)} km`;
     document.getElementById('priceText').textContent = `S/ ${total.toFixed(2)}`;
-    document.getElementById('routeMetrics').classList.remove('hidden');
+
+    const metricsBox = document.getElementById('routeMetrics');
+    metricsBox.classList.remove('hidden');
+
+    let zoneNote = document.getElementById('zoneSurchargeNote');
+    if (!zoneNote) {
+      zoneNote = document.createElement('p');
+      zoneNote.id = 'zoneSurchargeNote';
+      zoneNote.className = 'muted';
+      zoneNote.style.marginTop = '6px';
+      zoneNote.style.fontSize = '0.85rem';
+      metricsBox.appendChild(zoneNote);
+    }
+
+    if (recargoAcercamiento > 0) {
+      zoneNote.textContent = 'Incluye recargo por recojo fuera de zona base (Lima Norte).';
+      zoneNote.classList.remove('hidden');
+    } else {
+      zoneNote.textContent = '';
+      zoneNote.classList.add('hidden');
+    }
+
     btnNext.disabled = false;
   } catch (e) {
     errEl.textContent = e.message;
@@ -337,7 +377,6 @@ async function submitOrder() {
   };
 
   try {
-    // text/plain evita problemas de preflight CORS en Apps Script
     const res = await fetch(API_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -351,7 +390,7 @@ async function submitOrder() {
     }
 
     const msg = [
-      `*NUEVO PEDIDO RUTALANE (${result.idPedido})*`,
+      `🏍️ *NUEVO PEDIDO RUTALANE (${result.idPedido})*`,
       `📅 *Fecha:* ${fechaProgramada}`,
       `⏰ *Turno Recojo:* ${payload.turnoRecojo}`,
       `🚚 *Entrega:* Dentro del mismo día del recojo`,
@@ -372,7 +411,7 @@ async function submitOrder() {
     document.querySelectorAll('.step-panel').forEach((el) => el.classList.add('hidden'));
     document.getElementById('stepSuccess').classList.remove('hidden');
 
-    window.open(waUrl, '_blank', 'noopener');
+    window.open(waUrl, '_blank');
   } catch (err) {
     submitErr.textContent = err.message;
     submitErr.classList.remove('hidden');
