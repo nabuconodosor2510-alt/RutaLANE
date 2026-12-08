@@ -1,5 +1,5 @@
 // REEMPLAZA ESTA URL POR LA DE TU APLICACIÓN WEB DE GOOGLE APPS SCRIPT
-const API_URL = 'https://script.google.com/macros/s/AKfycbxI9lmehIKd6aqlDU2ivcTfvQiA6H9jUunOBZMt3L3aIUpaz_DMq8CUiGbDDi0Csgzi/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbx-UBTk_LlvwnT9zyW1_iluht9CB7LCMz8rshpXedu3RAC6CyAeOmAWCr23nEel3byQ/exec';
 
 const state = {
   config: null,
