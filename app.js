@@ -388,7 +388,9 @@ async function submitOrder() {
     if (result.status !== 'ok') {
       throw new Error(result.message || 'No se pudo registrar el pedido.');
     }
-
+const originMapsUrl = `https://www.google.com/maps?q=${state.origin.lat},${state.origin.lng}`;
+    const destMapsUrl = `https://www.google.com/maps?q=${state.dest.lat},${state.dest.lng}`;
+    const routeMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${state.origin.lat},${state.origin.lng}&destination=${state.dest.lat},${state.dest.lng}&travelmode=driving`;
     const msg = [
       `🏍️ *NUEVO PEDIDO RUTALANE (${result.idPedido})*`,
       `📅 *Fecha:* ${fechaProgramada}`,
@@ -397,7 +399,10 @@ async function submitOrder() {
       `👤 *Remitente:* ${remitenteNombre} (${remitenteTelefono})`,
       `📦 *Destinatario:* ${destinatarioNombre} (${destinatarioTelefono})`,
       `📍 *Origen:* ${payload.direccionOrigen}`,
+      `🗺️ *Maps Origen:* ${originMapsUrl}`,
       `🏁 *Destino:* ${payload.direccionDestino}`,
+      `🗺️ *Maps Destino:* ${destMapsUrl}`,
+      `🧭 *Ruta completa:* ${routeMapsUrl}`,
       `📝 *Referencias:* ${payload.referencias}`,
       `📏 *Distancia:* ${payload.distanciaKm.toFixed(1)} km`,
       `💰 *Tarifa:* S/ ${payload.tarifa.toFixed(2)}`,
